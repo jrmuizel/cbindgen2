@@ -7,7 +7,7 @@
 use std::fmt;
 
 use hir::db::HirDatabase;
-use ra_ap_hir::{self as hir};
+use ra_ap_hir::{self as hir, ModuleDef, Type};
 use ra_ap_ide::Edition;
 
 use yansi::Paint as _;
@@ -93,6 +93,17 @@ impl<'a> Printer<'a> {
         Ok(())
     }
 
+
+    fn to_c_type(&self, ty: Type) -> String {
+        if let Some(builtin_ty) = ty.as_builtin() {
+            return builtin_ty.name().as_str().to_string();
+        }
+        if let Some(adt) = ty.as_adt() {
+            return adt.name(self.db).as_str().to_string();
+        }
+        panic!()
+    }
+
     fn fmt_subtree(&self, f: &mut dyn fmt::Write, tree: &Tree<Node>) -> fmt::Result {
         self.fmt_tree_kind(f, tree)?;
         write!(f, " ")?;
@@ -100,6 +111,15 @@ impl<'a> Printer<'a> {
 
         if analyzer::moduledef_is_crate(tree.node.hir, self.db) {
             return Ok(());
+        }
+        match tree.node.hir {
+            ModuleDef::Function(fun) => {
+                let ret = fun.ret_type(self.db).as_builtin();
+                let params = fun.params_without_self(self.db);
+                let params = params.iter().map(|p| p.ty().as_builtin()).collect::<Vec<_>>();
+                write!(f, "{:?} {:?}({:?})\n", ret.unwrap().name().as_str(), fun.name(self.db).as_str(), params);
+            }
+            _ => {}
         }
 
         self.fmt_tree_colon(f, tree)?;
