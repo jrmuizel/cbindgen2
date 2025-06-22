@@ -476,15 +476,6 @@ pub(crate) fn display_name(
     }
 }
 
-pub(crate) fn name(
-    module_def_hir: hir::ModuleDef,
-    db: &dyn HirDatabase,
-    edition: ide::Edition,
-) -> Option<String> {
-    module_def_hir
-        .name(db)
-        .map(|name| name.display(db, edition).to_string())
-}
 
 pub(crate) fn display_path(
     module_def_hir: hir::ModuleDef,
@@ -741,32 +732,6 @@ pub fn test_attr(module_def_hir: hir::ModuleDef, db: &dyn HirDatabase) -> Option
     }
 }
 
-pub fn module_file(module: hir::Module, db: &dyn HirDatabase, vfs: &vfs::Vfs) -> Option<PathBuf> {
-    let module_source = module.definition_source(db);
-    let is_file_module: bool = match &module_source.value {
-        hir::ModuleSource::SourceFile(_) => true,
-        hir::ModuleSource::Module(_) => false,
-        hir::ModuleSource::BlockExpr(_) => false,
-    };
-
-    if !is_file_module {
-        return None;
-    }
-
-    let file_id = module_source.file_id.original_file(db);
-    let vfs_path = vfs.file_path(file_id.file_id(db));
-    let abs_path = vfs_path.as_path().expect("Could not convert to path");
-
-    let path: &Path = abs_path.as_ref();
-
-    let file_extension = path.extension().and_then(|ext| ext.to_str());
-
-    if file_extension != Some("rs") {
-        return None;
-    }
-
-    Some(path.to_owned())
-}
 
 pub fn moduledef_is_crate(module_def_hir: hir::ModuleDef, db: &dyn HirDatabase) -> bool {
     let hir::ModuleDef::Module(module) = module_def_hir else {

@@ -11,7 +11,7 @@ use crate::item::Item;
 mod builder;
 mod walker;
 
-pub(crate) use self::{builder::GraphBuilder, walker::GraphWalker};
+// Graph-related types and builders removed - only structure command remains
 
 pub type Graph<N, E> = StableGraph<N, E>;
 
