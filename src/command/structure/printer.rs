@@ -7,7 +7,7 @@
 use std::fmt;
 
 use hir::db::HirDatabase;
-use ra_ap_hir::{self as hir, ModuleDef, Type};
+use ra_ap_hir::{self as hir, Adt, ModuleDef, Type};
 use ra_ap_ide::Edition;
 
 use yansi::Paint as _;
@@ -94,12 +94,16 @@ impl<'a> Printer<'a> {
     }
 
 
-    fn to_c_type(&self, ty: Type) -> String {
+    fn to_c_type(&self, ty: &Type) -> String {
         if let Some(builtin_ty) = ty.as_builtin() {
             return builtin_ty.name().as_str().to_string();
         }
         if let Some(adt) = ty.as_adt() {
-            return adt.name(self.db).as_str().to_string();
+            // return fully qualified name if the modulename exists
+            if let Some(module_name) = adt.module(self.db).name(self.db) {
+                return format!("{}::{}", module_name.as_str(), adt.name(self.db).as_str());
+            }
+            return format!("{}", adt.name(self.db).as_str());
         }
         panic!()
     }
@@ -116,8 +120,29 @@ impl<'a> Printer<'a> {
             ModuleDef::Function(fun) => {
                 let ret = fun.ret_type(self.db).as_builtin();
                 let params = fun.params_without_self(self.db);
-                let params = params.iter().map(|p| p.ty().as_builtin()).collect::<Vec<_>>();
-                write!(f, "{:?} {:?}({:?})\n", ret.unwrap().name().as_str(), fun.name(self.db).as_str(), params);
+                let params = params.iter().map(|p| format!("{} {}", self.to_c_type(p.ty()), p.name(self.db).unwrap().as_str())).collect::<Vec<_>>();
+                let params = params.join(", ");
+                write!(f, "{:?} {}({})", ret.unwrap().name().as_str(), fun.name(self.db).as_str(), params);
+            }
+            ModuleDef::Adt(adt) => {
+                match adt {
+                    Adt::Struct(s) => {
+                        let fields = s.fields(self.db);
+
+                        // write out the repr of the struct if it exists
+                        if let Some(repr) = s.repr(self.db) {
+                            writeln!(f, "{:?}", repr);
+                        }
+
+                        let fields = fields.iter().map(|f| format!("{} {}", self.to_c_type(&f.ty(self.db)), f.name(self.db).as_str(), )).collect::<Vec<_>>();
+                        writeln!(f, "struct {}{{{}}}", s.name(self.db).as_str(), fields.join(", "));
+                    } 
+                    Adt::Enum(e) => {
+                        let variants = e.variants(self.db);
+                    }
+                    Adt::Union(u) => {
+                    }
+                }
             }
             _ => {}
         }
