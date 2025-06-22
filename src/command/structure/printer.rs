@@ -122,7 +122,7 @@ impl<'a> Printer<'a> {
                 let params = fun.params_without_self(self.db);
                 let params = params.iter().map(|p| format!("{} {}", self.to_c_type(p.ty()), p.name(self.db).unwrap().as_str())).collect::<Vec<_>>();
                 let params = params.join(", ");
-                write!(f, "{:?} {}({})", ret.unwrap().name().as_str(), fun.name(self.db).as_str(), params);
+                let _ = write!(f, "{:?} {}({})", ret.unwrap().name().as_str(), fun.name(self.db).as_str(), params);
             }
             ModuleDef::Adt(adt) => {
                 match adt {
@@ -131,16 +131,17 @@ impl<'a> Printer<'a> {
 
                         // write out the repr of the struct if it exists
                         if let Some(repr) = s.repr(self.db) {
-                            writeln!(f, "{:?}", repr);
+                            let _ = writeln!(f, "{:?}", repr);
                         }
 
                         let fields = fields.iter().map(|f| format!("{} {}", self.to_c_type(&f.ty(self.db)), f.name(self.db).as_str(), )).collect::<Vec<_>>();
-                        writeln!(f, "struct {}{{{}}}", s.name(self.db).as_str(), fields.join(", "));
+                        let _ = writeln!(f, "struct {}{{{}}}", s.name(self.db).as_str(), fields.join(", "));
                     } 
-                    Adt::Enum(e) => {
-                        let variants = e.variants(self.db);
+                    Adt::Enum(_e) => {
+                        // Handle enum formatting if needed
                     }
-                    Adt::Union(u) => {
+                    Adt::Union(_u) => {
+                        // Handle union formatting if needed
                     }
                 }
             }
