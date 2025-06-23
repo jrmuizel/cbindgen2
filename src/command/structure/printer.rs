@@ -95,6 +95,7 @@ impl<'a> Printer<'a> {
 
 
     fn to_c_type(&self, ty: &Type) -> String {
+        dbg!(&ty);
         if let Some(builtin_ty) = ty.as_builtin() {
             return builtin_ty.name().as_str().to_string();
         }
@@ -105,7 +106,14 @@ impl<'a> Printer<'a> {
             }
             return format!("{}", adt.name(self.db).as_str());
         }
-        panic!()
+        if let Some((ref_ty, _)) = ty.as_reference() {
+            return format!("&{}", self.to_c_type(&ref_ty));
+        }
+
+        if ty.is_unknown() {
+            panic!("Unknown type: {:?}", ty);
+        }
+        panic!("Unhandled type: {:?}", ty);
     }
 
     fn fmt_subtree(&self, f: &mut dyn fmt::Write, tree: &Tree<Node>) -> fmt::Result {
@@ -118,11 +126,11 @@ impl<'a> Printer<'a> {
         }
         match tree.node.hir {
             ModuleDef::Function(fun) => {
-                let ret = fun.ret_type(self.db).as_builtin();
+                let ret = self.to_c_type(&fun.ret_type(self.db));
                 let params = fun.params_without_self(self.db);
                 let params = params.iter().map(|p| format!("{} {}", self.to_c_type(p.ty()), p.name(self.db).unwrap().as_str())).collect::<Vec<_>>();
                 let params = params.join(", ");
-                let _ = write!(f, "{:?} {}({})", ret.unwrap().name().as_str(), fun.name(self.db).as_str(), params);
+                let _ = write!(f, "{:?} {}({})", ret, fun.name(self.db).as_str(), params);
             }
             ModuleDef::Adt(adt) => {
                 match adt {
