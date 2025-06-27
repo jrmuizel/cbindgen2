@@ -100,11 +100,25 @@ impl<'a> Printer<'a> {
             return builtin_ty.name().as_str().to_string();
         }
         if let Some(adt) = ty.as_adt() {
-            // return fully qualified name if the modulename exists
-            if let Some(module_name) = adt.module(self.db).name(self.db) {
-                return format!("{}::{}", module_name.as_str(), adt.name(self.db).as_str());
+            // Handle generic ADTs (like Option<T>, Vec<T>, etc.)
+            let type_params = ty.type_arguments().collect::<Vec<_>>();
+            if !type_params.is_empty() {
+                let base_name = if let Some(module_name) = adt.module(self.db).name(self.db) {
+                    format!("{}::{}", module_name.as_str(), adt.name(self.db).as_str())
+                } else {
+                    format!("{}", adt.name(self.db).as_str())
+                };
+                let param_strings: Vec<String> = type_params.iter()
+                    .map(|param| self.to_c_type(param))
+                    .collect();
+                return format!("{}<{}>", base_name, param_strings.join(", "));
+            } else {
+                // return fully qualified name if the modulename exists
+                if let Some(module_name) = adt.module(self.db).name(self.db) {
+                    return format!("{}::{}", module_name.as_str(), adt.name(self.db).as_str());
+                }
+                return format!("{}", adt.name(self.db).as_str());
             }
-            return format!("{}", adt.name(self.db).as_str());
         }
         if let Some((ref_ty, _)) = ty.as_reference() {
             return format!("&{}", self.to_c_type(&ref_ty));
