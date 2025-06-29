@@ -13,9 +13,11 @@ use crate::{
 
 use self::{
     structure::command::Command as StructureCommand,
+    bindings::command::Command as BindingsCommand,
 };
 
 pub mod structure;
+pub mod bindings;
 
 #[derive(Parser, Clone, PartialEq, Eq, Debug)]
 #[command(
@@ -29,12 +31,18 @@ pub enum Command {
         about = "Prints a crate's hierarchical structure as a tree."
     )]
     Structure(StructureCommand),
+    #[command(
+        name = "bindings",
+        about = "Generates C/C++ bindings for the crate's public API."
+    )]
+    Bindings(BindingsCommand),
 }
 
 impl Command {
     pub(crate) fn sanitize(&mut self) {
         match self {
             Self::Structure(command) => command.sanitize(),
+            Self::Bindings(command) => command.sanitize(),
         }
     }
 
@@ -50,12 +58,14 @@ impl Command {
 
         match self {
             Self::Structure(command) => command.run(krate, db, edition),
+            Self::Bindings(command) => command.run(krate, db, edition),
         }
     }
 
     fn general_options(&self) -> &GeneralOptions {
         match self {
             Self::Structure(command) => &command.options.general,
+            Self::Bindings(command) => &command.options.general,
         }
     }
 
@@ -63,6 +73,7 @@ impl Command {
     fn project_options(&self) -> &ProjectOptions {
         match self {
             Self::Structure(command) => &command.options.project,
+            Self::Bindings(command) => &command.options.project,
         }
     }
 
@@ -70,6 +81,7 @@ impl Command {
     fn load_options(&self) -> LoadOptions {
         match self {
             Self::Structure(command) => command.load_options(),
+            Self::Bindings(command) => command.load_options(),
         }
     }
 }

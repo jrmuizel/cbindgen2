@@ -53,6 +53,8 @@ libc = "0.2.155"
 memoffset = "0.9.1"    #230
 thread_local = "1.1.8" #231
 url = "2.5.4"          # RUSTSEC-2024-0421
+tracing = "0.1.41"
+tracing-subscriber = {version = "0.3.19", features = ["env-filter", "fmt", "registry", "json"]}
 
 # required by tests
 [dev-dependencies]

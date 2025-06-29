@@ -7,8 +7,9 @@
 use std::fmt;
 
 use hir::db::HirDatabase;
-use ra_ap_hir::{self as hir, Adt, ModuleDef, Type};
+use ra_ap_hir::{self as hir, Adt, HasSource, ModuleDef, Type};
 use ra_ap_ide::Edition;
+use ra_ap_ide_db::base_db::SourceDatabase;
 
 use yansi::Paint as _;
 
@@ -112,10 +113,17 @@ impl<'a> Printer<'a> {
                     .map(|param| self.to_c_type(param))
                     .collect();
                 return format!("{}<{}>", base_name, param_strings.join(", "));
-            } else {
+            } else {;
                 // return fully qualified name if the modulename exists
                 if let Some(module_name) = adt.module(self.db).name(self.db) {
-                    return format!("{}::{}", module_name.as_str(), adt.name(self.db).as_str());
+                    let file_id = adt.source(self.db).unwrap().file_id.original_file(self.db).file_id(self.db);
+                    let source_root_id = self.db.file_source_root(file_id).source_root_id(self.db);
+                    let source_root = self.db.source_root(source_root_id).source_root(self.db);
+    
+                    // Step 3: Get the path for the file from the source root
+                    let path = source_root.path_for_file(&file_id).cloned();
+
+                    return format!("{}[{},{:?}]::{}", module_name.as_str(), adt.module(self.db).krate().display_name(self.db).unwrap().crate_name().as_str(), path, adt.name(self.db).as_str());
                 }
                 return format!("{}", adt.name(self.db).as_str());
             }
