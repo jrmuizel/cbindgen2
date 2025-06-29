@@ -5,9 +5,12 @@
 use std::fmt::Write;
 
 use ra_ap_hir::{self as hir, Adt, ModuleDef, HasVisibility, HasAttrs, HasSource};
+use ra_ap_hir_ty::{self as hir_ty};
 use ra_ap_ide::{self as ide};
 use ra_ap_ide_db::documentation::HasDocs;
-use ra_ap_syntax::AstNode;
+use ra_ap_syntax::{AstNode, SyntaxKind, ast::IsString};
+use ra_ap_rustc_abi::ReprFlags;
+use ra_ap_hir::db::DefDatabase;
 
 use crate::{item::Item, tree::Tree};
 
@@ -324,19 +327,60 @@ impl<'a> Generator<'a> {
     }
 
     // Helper methods to check attributes
+    fn get_function_abi(&self, func: &hir::Function) -> Option<String> {
+        // Get the source to access the AST and check for ABI information
+        if let Some(source) = func.source(self.db) {
+            if let Some(abi) = source.value.abi() {
+                if let Some(abi_string) = abi.abi_string() {
+                    return Some(abi_string.text_without_quotes().to_string());
+                } else {
+                    // Default to "C" if extern is specified without explicit ABI
+                    return Some("C".to_string());
+                }
+            }
+        }
+        None
+    }
+
+    fn get_function_abi_string(&self, func: &hir::Function) -> String {
+        self.get_function_abi(func).unwrap_or_else(|| "Rust".to_string())
+    }
+
     fn has_extern_c_abi(&self, func: &hir::Function) -> bool {
-        // Check if the function has extern "C" ABI by looking at its source
-        // This is more complex and would require analyzing the function's declaration
-        // For now, we check if it's in an extern block or has extern linkage
-        // This is a simplified implementation that may not catch all cases
+        // Check if the function has extern "C" ABI
+        if let Some(abi) = self.get_function_abi(func) {
+            return abi == "C";
+        }
+        
+        // Fallback: Check if it has explicit extern attribute with C ABI
+        let attrs = func.attrs(self.db);
+        let link_name_key = hir::Symbol::intern("link_name");
+        let export_name_key = hir::Symbol::intern("export_name");
+        
+        // Check for explicit extern "C" declarations or C-style linkage attributes
+        if attrs.by_key(link_name_key).exists() || attrs.by_key(export_name_key).exists() {
+            return true;
+        }
+        
+        // Also check if the function is defined in an extern "C" block
+        // by examining the function's container module for extern blocks
         if let Some(source) = func.source(self.db) {
             let node = source.value.syntax();
-            // Look for extern "C" in the function signature or containing extern block
-            let text = node.to_string();
-            text.contains("extern \"C\"") || text.contains("extern\"C\"")
-        } else {
-            false
+            let mut parent = node.parent();
+            
+            // Walk up the syntax tree to find extern blocks
+            while let Some(p) = parent {
+                if p.kind() == ra_ap_syntax::SyntaxKind::EXTERN_BLOCK {
+                    // Check if this extern block specifies "C" ABI
+                    if p.to_string().contains("extern \"C\"") {
+                        return true;
+                    }
+                }
+                parent = p.parent();
+            }
         }
+        
+        false
     }
 
     fn has_no_mangle_attr(&self, func: &hir::Function) -> bool {
@@ -345,37 +389,55 @@ impl<'a> Generator<'a> {
         attrs.by_key(no_mangle_key).exists()
     }
 
-    fn has_repr_c_attr(&self, adt: &hir::Adt) -> bool {
-        let attrs = adt.attrs(self.db);
-        let repr_key = hir::Symbol::intern("repr");
-        
-        // Check if any repr attribute contains "C"
-        // This is a simplified check - a complete implementation would parse the repr attribute value
-        for attr in attrs.by_key(repr_key).attrs() {
-            if let Some(tt) = attr.token_tree_value() {
-                let text = tt.to_string();
-                if text.contains("C") {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    fn has_extern_static(&self, static_def: &hir::Static) -> bool {
-        // Check if the static has extern linkage by looking at its source
-        if let Some(source) = static_def.source(self.db) {
-            let node = source.value.syntax();
-            let text = node.to_string();
-            text.contains("extern")
-        } else {
-            false
-        }
-    }
-
     fn has_no_mangle_static_attr(&self, static_def: &hir::Static) -> bool {
         let attrs = static_def.attrs(self.db);
         let no_mangle_key = hir::Symbol::intern("no_mangle");
         attrs.by_key(no_mangle_key).exists()
     }
-} 
+
+    fn has_repr_c_attr(&self, adt: &hir::Adt) -> bool {
+        let attrs = adt.attrs(self.db);
+        let repr = attrs.repr();
+        if let Some(repr) = repr {
+            return repr.flags.contains(ReprFlags::IS_C);
+        }
+        false
+    }
+
+    fn has_extern_static(&self, static_def: &hir::Static) -> bool {
+        // Check if the static has extern linkage
+        let attrs = static_def.attrs(self.db);
+        let link_name_key = hir::Symbol::intern("link_name");
+        let link_section_key = hir::Symbol::intern("link_section");
+        
+        // Check for explicit linking attributes that indicate extern linkage
+        if attrs.by_key(link_name_key).exists() || attrs.by_key(link_section_key).exists() {
+            return true;
+        }
+        
+        // Check if the static is declared as extern by examining its definition
+        if let Some(source) = static_def.source(self.db) {
+            let node = source.value.syntax();
+            let mut parent = node.parent();
+            
+            // Look for extern blocks containing this static
+            while let Some(p) = parent {
+                if p.kind() == ra_ap_syntax::SyntaxKind::EXTERN_BLOCK {
+                    return true;
+                }
+                parent = p.parent();
+            }
+            
+            // Also check if the static definition itself starts with "extern"
+            let text = node.to_string();
+            if text.trim_start().starts_with("extern") {
+                return true;
+            }
+        }
+        
+        false
+    }
+
+
+}
+

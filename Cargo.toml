@@ -42,6 +42,7 @@ ra_ap_project_model = "=0.0.328"
 ra_ap_syntax = "=0.0.328"
 ra_ap_text_edit = "=0.0.241"
 ra_ap_vfs = "=0.0.328"
+ra-ap-rustc_abi = "=0.113.0"
 
 # minimal versions
 wyz = "0.6.1"
