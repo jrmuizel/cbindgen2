@@ -4,9 +4,10 @@
 
 use std::fmt::Write;
 
-use ra_ap_hir::{self as hir, Adt, ModuleDef, HasVisibility};
+use ra_ap_hir::{self as hir, Adt, ModuleDef, HasVisibility, HasAttrs, HasSource};
 use ra_ap_ide::{self as ide};
 use ra_ap_ide_db::documentation::HasDocs;
+use ra_ap_syntax::AstNode;
 
 use crate::{item::Item, tree::Tree};
 
@@ -322,32 +323,59 @@ impl<'a> Generator<'a> {
         }
     }
 
-    // Helper methods to check attributes (simplified - would need full AST analysis for complete implementation)
-    fn has_extern_c_abi(&self, _func: &hir::Function) -> bool {
-        // This would require analyzing the function's ABI
-        // For now, return false - this could be enhanced by checking source AST
+    // Helper methods to check attributes
+    fn has_extern_c_abi(&self, func: &hir::Function) -> bool {
+        // Check if the function has extern "C" ABI by looking at its source
+        // This is more complex and would require analyzing the function's declaration
+        // For now, we check if it's in an extern block or has extern linkage
+        // This is a simplified implementation that may not catch all cases
+        if let Some(source) = func.source(self.db) {
+            let node = source.value.syntax();
+            // Look for extern "C" in the function signature or containing extern block
+            let text = node.to_string();
+            text.contains("extern \"C\"") || text.contains("extern\"C\"")
+        } else {
+            false
+        }
+    }
+
+    fn has_no_mangle_attr(&self, func: &hir::Function) -> bool {
+        let attrs = func.attrs(self.db);
+        let no_mangle_key = hir::Symbol::intern("no_mangle");
+        attrs.by_key(no_mangle_key).exists()
+    }
+
+    fn has_repr_c_attr(&self, adt: &hir::Adt) -> bool {
+        let attrs = adt.attrs(self.db);
+        let repr_key = hir::Symbol::intern("repr");
+        
+        // Check if any repr attribute contains "C"
+        // This is a simplified check - a complete implementation would parse the repr attribute value
+        for attr in attrs.by_key(repr_key).attrs() {
+            if let Some(tt) = attr.token_tree_value() {
+                let text = tt.to_string();
+                if text.contains("C") {
+                    return true;
+                }
+            }
+        }
         false
     }
 
-    fn has_no_mangle_attr(&self, _func: &hir::Function) -> bool {
-        // This would require analyzing attributes
-        // For now, return false - this could be enhanced by checking source AST
-        false
+    fn has_extern_static(&self, static_def: &hir::Static) -> bool {
+        // Check if the static has extern linkage by looking at its source
+        if let Some(source) = static_def.source(self.db) {
+            let node = source.value.syntax();
+            let text = node.to_string();
+            text.contains("extern")
+        } else {
+            false
+        }
     }
 
-    fn has_repr_c_attr(&self, _adt: &hir::Adt) -> bool {
-        // This would require analyzing attributes
-        // For now, return false - this could be enhanced by checking source AST
-        false
-    }
-
-    fn has_extern_static(&self, _static_def: &hir::Static) -> bool {
-        // This would require analyzing the static's linkage
-        false
-    }
-
-    fn has_no_mangle_static_attr(&self, _static_def: &hir::Static) -> bool {
-        // This would require analyzing attributes
-        false
+    fn has_no_mangle_static_attr(&self, static_def: &hir::Static) -> bool {
+        let attrs = static_def.attrs(self.db);
+        let no_mangle_key = hir::Symbol::intern("no_mangle");
+        attrs.by_key(no_mangle_key).exists()
     }
 } 
