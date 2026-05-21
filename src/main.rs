@@ -5,8 +5,7 @@
 use std::env;
 
 use clap::Parser;
-use log::debug;
-use tracing::{info, span, Level};
+use tracing::{debug, info, span, Level};
 use tracing_subscriber::{fmt::format::FmtSpan, prelude::*, EnvFilter};
 
 use cargo_modules::options::App;

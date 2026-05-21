@@ -4,13 +4,11 @@
 
 use std::fmt::Write;
 
-use ra_ap_hir::{self as hir, Adt, ModuleDef, HasVisibility, HasAttrs, HasSource};
-use ra_ap_hir_ty::{self as hir_ty};
+use ra_ap_hir::{self as hir, Adt, ModuleDef, HasVisibility, HasSource};
 use ra_ap_ide::{self as ide};
 use ra_ap_ide_db::documentation::HasDocs;
-use ra_ap_syntax::{AstNode, SyntaxKind, ast::IsString};
+use ra_ap_syntax::{AstNode, ast::IsString};
 use ra_ap_rustc_abi::ReprFlags;
-use ra_ap_hir::db::DefDatabase;
 
 use crate::{item::Item, tree::Tree};
 
@@ -216,10 +214,10 @@ impl<'a> Generator<'a> {
         let fields = struct_def.fields(self.db);
         for field in fields {
             let field_name = field.name(self.db);
-            let field_type = self.convert_type_to_c(&field.ty(self.db));
+            let field_type = self.convert_type_to_c(&field.ty(self.db).to_type(self.db));
             writeln!(output, "    {} {};", field_type, field_name.as_str())?;
         }
-        
+
         writeln!(output, "}} {};", name.as_str())?;
         writeln!(output)?;
         Ok(())
@@ -267,10 +265,10 @@ impl<'a> Generator<'a> {
         let fields = union_def.fields(self.db);
         for field in fields {
             let field_name = field.name(self.db);
-            let field_type = self.convert_type_to_c(&field.ty(self.db));
+            let field_type = self.convert_type_to_c(&field.ty(self.db).to_type(self.db));
             writeln!(output, "    {} {};", field_type, field_name.as_str())?;
         }
-        
+
         writeln!(output, "}} {};", name.as_str())?;
         writeln!(output)?;
         Ok(())
@@ -351,23 +349,19 @@ impl<'a> Generator<'a> {
         if let Some(abi) = self.get_function_abi(func) {
             return abi == "C";
         }
-        
-        // Fallback: Check if it has explicit extern attribute with C ABI
-        let attrs = func.attrs(self.db);
-        let link_name_key = hir::Symbol::intern("link_name");
-        let export_name_key = hir::Symbol::intern("export_name");
-        
-        // Check for explicit extern "C" declarations or C-style linkage attributes
-        if attrs.by_key(link_name_key).exists() || attrs.by_key(export_name_key).exists() {
-            return true;
-        }
-        
-        // Also check if the function is defined in an extern "C" block
-        // by examining the function's container module for extern blocks
+
+        // Fallback: Check via AST attributes for C-style linkage
         if let Some(source) = func.source(self.db) {
+            if self.has_attr_by_name(source.value.syntax(), "link_name")
+                || self.has_attr_by_name(source.value.syntax(), "export_name")
+            {
+                return true;
+            }
+
+            // Also check if the function is defined in an extern "C" block
             let node = source.value.syntax();
             let mut parent = node.parent();
-            
+
             // Walk up the syntax tree to find extern blocks
             while let Some(p) = parent {
                 if p.kind() == ra_ap_syntax::SyntaxKind::EXTERN_BLOCK {
@@ -379,47 +373,57 @@ impl<'a> Generator<'a> {
                 parent = p.parent();
             }
         }
-        
+
         false
     }
 
     fn has_no_mangle_attr(&self, func: &hir::Function) -> bool {
-        let attrs = func.attrs(self.db);
-        let no_mangle_key = hir::Symbol::intern("no_mangle");
-        attrs.by_key(no_mangle_key).exists()
+        if let Some(source) = func.source(self.db) {
+            return self.has_attr_by_name(source.value.syntax(), "no_mangle");
+        }
+        false
     }
 
     fn has_no_mangle_static_attr(&self, static_def: &hir::Static) -> bool {
-        let attrs = static_def.attrs(self.db);
-        let no_mangle_key = hir::Symbol::intern("no_mangle");
-        attrs.by_key(no_mangle_key).exists()
+        if let Some(source) = static_def.source(self.db) {
+            return self.has_attr_by_name(source.value.syntax(), "no_mangle");
+        }
+        false
     }
 
     fn has_repr_c_attr(&self, adt: &hir::Adt) -> bool {
-        let attrs = adt.attrs(self.db);
-        let repr = attrs.repr();
-        if let Some(repr) = repr {
-            return repr.flags.contains(ReprFlags::IS_C);
+        match adt {
+            Adt::Struct(s) => {
+                if let Some(repr) = s.repr(self.db) {
+                    return repr.flags.contains(ReprFlags::IS_C);
+                }
+            }
+            Adt::Enum(e) => {
+                if let Some(repr) = e.repr(self.db) {
+                    return repr.flags.contains(ReprFlags::IS_C);
+                }
+            }
+            Adt::Union(_) => {
+                // Unions don't have repr() in this API version;
+                // fall through to false
+            }
         }
         false
     }
 
     fn has_extern_static(&self, static_def: &hir::Static) -> bool {
-        // Check if the static has extern linkage
-        let attrs = static_def.attrs(self.db);
-        let link_name_key = hir::Symbol::intern("link_name");
-        let link_section_key = hir::Symbol::intern("link_section");
-        
-        // Check for explicit linking attributes that indicate extern linkage
-        if attrs.by_key(link_name_key).exists() || attrs.by_key(link_section_key).exists() {
-            return true;
-        }
-        
         // Check if the static is declared as extern by examining its definition
         if let Some(source) = static_def.source(self.db) {
+            // Check for linking attributes via AST
+            if self.has_attr_by_name(source.value.syntax(), "link_name")
+                || self.has_attr_by_name(source.value.syntax(), "link_section")
+            {
+                return true;
+            }
+
             let node = source.value.syntax();
             let mut parent = node.parent();
-            
+
             // Look for extern blocks containing this static
             while let Some(p) = parent {
                 if p.kind() == ra_ap_syntax::SyntaxKind::EXTERN_BLOCK {
@@ -427,15 +431,27 @@ impl<'a> Generator<'a> {
                 }
                 parent = p.parent();
             }
-            
+
             // Also check if the static definition itself starts with "extern"
             let text = node.to_string();
             if text.trim_start().starts_with("extern") {
                 return true;
             }
         }
-        
+
         false
+    }
+
+    /// Check if a syntax node has an attribute with the given name.
+    fn has_attr_by_name(&self, node: &ra_ap_syntax::SyntaxNode, attr_name: &str) -> bool {
+        use ra_ap_syntax::ast;
+        node.children()
+            .filter_map(ast::Attr::cast)
+            .any(|attr| {
+                attr.path()
+                    .map(|path| path.syntax().text().to_string() == attr_name)
+                    .unwrap_or(false)
+            })
     }
 
 

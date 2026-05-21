@@ -56,10 +56,10 @@ impl Command {
         let db: &RootDatabase = host.raw_database();
         let hir_db: &dyn HirDatabase = db;
 
-        match self {
+        ra_ap_hir::attach_db(hir_db, || match self {
             Self::Structure(command) => command.run(krate, db, edition),
             Self::Bindings(command) => command.run(krate, db, edition),
-        }
+        })
     }
 
     fn general_options(&self) -> &GeneralOptions {

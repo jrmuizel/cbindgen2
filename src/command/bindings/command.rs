@@ -8,7 +8,7 @@ use ra_ap_hir::{self as hir};
 use ra_ap_ide::{self as ide};
 
 use clap::Parser;
-use log::trace;
+use tracing::trace;
 
 use crate::{analyzer::LoadOptions, tree::TreeBuilder};
 

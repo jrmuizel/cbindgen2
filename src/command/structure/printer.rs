@@ -9,7 +9,6 @@ use std::fmt;
 use hir::db::HirDatabase;
 use ra_ap_hir::{self as hir, Adt, HasSource, ModuleDef, Type};
 use ra_ap_ide::Edition;
-use ra_ap_ide_db::base_db::SourceDatabase;
 
 use yansi::Paint as _;
 
@@ -123,7 +122,7 @@ impl<'a> Printer<'a> {
                     // Step 3: Get the path for the file from the source root
                     let path = source_root.path_for_file(&file_id).cloned();
 
-                    return format!("{}[{},{:?}]::{}", module_name.as_str(), adt.module(self.db).krate().display_name(self.db).unwrap().crate_name().as_str(), path, adt.name(self.db).as_str());
+                    return format!("{}[{},{:?}]::{}", module_name.as_str(), adt.module(self.db).krate(self.db).display_name(self.db).unwrap().crate_name().as_str(), path, adt.name(self.db).as_str());
                 }
                 return format!("{}", adt.name(self.db).as_str());
             }
@@ -164,7 +163,7 @@ impl<'a> Printer<'a> {
                             let _ = writeln!(f, "{:?}", repr);
                         }
 
-                        let fields = fields.iter().map(|f| format!("{} {}", self.to_c_type(&f.ty(self.db)), f.name(self.db).as_str(), )).collect::<Vec<_>>();
+                        let fields = fields.iter().map(|f| format!("{} {}", self.to_c_type(&f.ty(self.db).to_type(self.db)), f.name(self.db).as_str(), )).collect::<Vec<_>>();
                         let _ = writeln!(f, "struct {}{{{}}}", s.name(self.db).as_str(), fields.join(", "));
                     } 
                     Adt::Enum(_e) => {
