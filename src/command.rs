@@ -14,10 +14,12 @@ use crate::{
 use self::{
     structure::command::Command as StructureCommand,
     bindings::command::Command as BindingsCommand,
+    expand::command::Command as ExpandCommand,
 };
 
 pub mod structure;
 pub mod bindings;
+pub mod expand;
 
 #[derive(Parser, Clone, PartialEq, Eq, Debug)]
 #[command(
@@ -36,6 +38,11 @@ pub enum Command {
         about = "Generates C/C++ bindings for the crate's public API."
     )]
     Bindings(BindingsCommand),
+    #[command(
+        name = "expand",
+        about = "Prints the macro-expanded syntax tree for a Rust source file."
+    )]
+    Expand(ExpandCommand),
 }
 
 impl Command {
@@ -43,10 +50,16 @@ impl Command {
         match self {
             Self::Structure(command) => command.sanitize(),
             Self::Bindings(command) => command.sanitize(),
+            Self::Expand(command) => command.sanitize(),
         }
     }
 
     pub fn run(self) -> Result<(), anyhow::Error> {
+        // Expand operates on a single file without workspace loading.
+        if let Self::Expand(command) = self {
+            return command.run();
+        }
+
         let general_options = self.general_options();
         let project_options = self.project_options();
         let load_options = self.load_options();
@@ -59,6 +72,7 @@ impl Command {
         ra_ap_hir::attach_db(hir_db, || match self {
             Self::Structure(command) => command.run(krate, db, edition),
             Self::Bindings(command) => command.run(krate, db, edition),
+            Self::Expand(_) => unreachable!(),
         })
     }
 
@@ -66,6 +80,7 @@ impl Command {
         match self {
             Self::Structure(command) => &command.options.general,
             Self::Bindings(command) => &command.options.general,
+            Self::Expand(_) => unreachable!(),
         }
     }
 
@@ -74,6 +89,7 @@ impl Command {
         match self {
             Self::Structure(command) => &command.options.project,
             Self::Bindings(command) => &command.options.project,
+            Self::Expand(_) => unreachable!(),
         }
     }
 
@@ -82,6 +98,7 @@ impl Command {
         match self {
             Self::Structure(command) => command.load_options(),
             Self::Bindings(command) => command.load_options(),
+            Self::Expand(_) => unreachable!(),
         }
     }
 }
